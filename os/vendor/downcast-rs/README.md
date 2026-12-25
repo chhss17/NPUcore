@@ -1,6 +1,6 @@
 # downcast-rs
 
-[![Build status](https://img.shields.io/github/actions/workflow/status/marcianx/downcast-rs/main.yml?branch=master)](https://github.com/marcianx/downcast-rs/actions)
+[![Build status](https://img.shields.io/github/workflow/status/marcianx/downcast-rs/CI/master)](https://github.com/marcianx/downcast-rs/actions)
 [![Latest version](https://img.shields.io/crates/v/downcast-rs.svg)](https://crates.io/crates/downcast-rs)
 [![Documentation](https://docs.rs/downcast-rs/badge.svg)](https://docs.rs/downcast-rs)
 
@@ -19,7 +19,7 @@ Add the following to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-downcast-rs = "1.2.1"
+downcast-rs = "1.2.0"
 ```
 
 This crate is `no_std` compatible. To use it without `std`:
@@ -33,7 +33,8 @@ To make a trait downcastable, make it extend either `downcast::Downcast` or
 `downcast::DowncastSync` and invoke `impl_downcast!` on it as in the examples
 below.
 
-Since 1.2.0, the minimum supported Rust version is 1.36 due to needing stable access to alloc.
+Since 1.1.0, the minimum supported Rust version is 1.33 to support `Rc` and `Arc`
+in the receiver position.
 
 ```rust
 trait Trait: Downcast {}
@@ -150,11 +151,6 @@ fn main() {
     assert!(base.is::<Bar>());
 }
 ```
-
-## Why no changes in a while?
-
-This library is a thoroughly-tested boilerplate generator, is code complete, has
-no unsafe, and is vanishingly unlikely to have any security issues to patch.
 
 ## License
 

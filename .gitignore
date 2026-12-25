@@ -31,14 +31,21 @@ os/last-*
 tools/
 user/.ccls-cache/
 
+# Doc .org & .tex
+Doc/**/*.org
+Doc/**/*.tex
+Doc/**/*.jpg
+Doc/**/*.png
 
-#util
-util/qemu-2k500/
-util/qemu-2k1000/nand.dat
-util/qemu-2k1000/qemu.log
-util/qemu-2k1000/2k1000/2kfs.img
-util/qemu-2k1000/2k1000/cpio.log
+# gdb
+gdb-12.1/
+适配qemu-2k1000评测提示.md
 
+# qemu
+util/qemu/2k1000/mnt
+util/qemu-2k1000/2k1000/mnt
+util/qemu/qemu.log
+util/qemu/2k1000/2kfs.img
 # Generated files
 **/target/
 /kernel.bin

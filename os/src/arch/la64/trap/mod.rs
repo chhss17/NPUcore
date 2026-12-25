@@ -2,10 +2,10 @@ mod context;
 mod mem_access;
 use self::context::GeneralRegs;
 
-use register::{self, Exception, Interrupt, Trap, ERA};
-use super::{pre_start_init};
+use super::register::{self, Exception, Interrupt, Trap, ERA};
+use super::{pre_start_init, MErrEntry, DMW, DMW1};
 use crate::arch::la64::laflex::LAFlexPageTable;
-use register::{CrMd, ECfg, LineBasedInterrupt, PrMd, TCfg, TIClr,MErrEntry, DMW, DMW1};
+use crate::arch::la64::register::{CrMd, ECfg, LineBasedInterrupt, PrMd, TCfg, TIClr};
 use crate::arch::la64::trap::mem_access::Instruction;
 use crate::arch::{get_clock_freq, TICKS_PER_SEC};
 use crate::mm::{copy_from_user, copy_to_user, frame_reserve, MemoryError, PageTable, VirtAddr};
@@ -43,9 +43,11 @@ pub extern "C" fn __rfill() {
     //crmd = 0b0_01_01_10_0_00;
     //         w_dm_df_pd_i_lv;
     // let i = 0xA8;
-    core::arch::naked_asm!(
-        // PGD: 0x1b, TLBRSAVE: 0x8b, TLBRELO0/1: 0x8c/0x8d
-        "
+    unsafe {
+        core::arch::naked_asm!(
+            // PGD: 0x1b CRMD:0x0 PWCL:0x1c TLBRBADV:0x89 TLBERA:0x8a TLBRSAVE:0x8b SAVE:0x30
+            // TLBREHi: 0x8e STLBPS: 0x1e MERRsave:0x95
+            "
     csrwr  $t0, 0x8b
 
 
@@ -97,8 +99,9 @@ pub extern "C" fn __rfill() {
     csrrd  $t0, 0x8c
     csrwr  $t0, 0x8d
     b      2b
-"
-    )
+",
+        )
+    }
 }
 
 pub fn init() {
@@ -371,10 +374,13 @@ pub fn trap_return() -> ! {
     unsafe {
         asm!(
             "ibar 0",
-            "jr {restore}",
-            restore = in(reg) restore_va,
-            in("$a0") trap_cx_ptr,
-            in("$a1") user_satp,
+            "move $ra, {0}",
+            "move $a0, {1}",
+            "move $a1, {2}",
+            "jr $ra",
+            in(reg) restore_va,
+            in(reg) trap_cx_ptr,
+            in(reg) user_satp,
             options(noreturn)
         );
     }

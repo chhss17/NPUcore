@@ -1,13 +1,10 @@
 #![allow(unused)]
 
-#[cfg(target_arch = "riscv64")]
-use core::arch::asm;
 use core::arch::global_asm;
 
 const SYSCALL_GETCWD: usize = 17;
-const SYSCALL_DUP3: usize = 20;
 const SYSCALL_DUP: usize = 23;
-const SYSCALL_DUP2: usize = 24;
+const SYSCALL_DUP3: usize = 24;
 const SYSCALL_FCNTL: usize = 25;
 const SYSCALL_IOCTL: usize = 29;
 const SYSCALL_MKDIRAT: usize = 34;
@@ -76,35 +73,15 @@ const SYSCALL_SHUTDOWN: usize = 501;
 const SYSCALL_CLEAR: usize = 502;
 const SYSCALL_OPEN: usize = 506; //where?
 const SYSCALL_GET_TIME: usize = 1690; //you mean get time of day by 169?
-const SYSCALL_PRINT_TCB: usize =1691;
-const SYSCALL_MYCALL: usize = 6666;   //76行
 
-#[cfg(target_arch = "loongarch64")]
 global_asm!(include_str!("syscall.S"));
-#[cfg(target_arch = "loongarch64")]
 extern "C" {
     pub fn __syscall(id: usize, args0: usize, args1: usize, args2: usize) -> isize;
 }
 
 fn syscall(id: usize, args: [usize; 3]) -> isize {
-    #[cfg(target_arch = "loongarch64")]
     unsafe {
         __syscall(id, args[0], args[1], args[2])
-    }
-
-    #[cfg(target_arch = "riscv64")]
-    {
-        let mut ret: isize;
-        unsafe {
-            asm!(
-                "ecall",
-                inlateout("x10") args[0] => ret,
-                in("x11") args[1],
-                in("x12") args[2],
-                in("x17") id
-            );
-        }
-        ret
     }
 }
 
@@ -173,21 +150,4 @@ pub fn sys_waitpid(pid: isize, exit_code: *mut i32) -> isize {
 }
 pub fn sys_shutdown() -> isize {
     syscall(SYSCALL_SHUTDOWN, [0, 0, 0])
-}
-
-pub fn sys_mycall() -> isize {		 //153行
-    syscall(SYSCALL_MYCALL,[0,0,0])
-}
-
-pub fn sys_printtcb(message: *mut usize) -> isize {
-    syscall(SYSCALL_PRINT_TCB, [message as usize, 0, 0])
-}
-
-//syscall.rs 添加代码
-pub fn sys_getrusage(who: isize, rusage:*mut usize) -> isize {
-    syscall(SYSCALL_GETRUSAGE, [who as usize, rusage as usize, 0])
-}
-
-pub fn sys_sbrk(increment:isize) -> isize{
-    syscall(SYSCALL_SBRK,[increment as usize,0,0]) 
 }

@@ -3,7 +3,6 @@
 #![feature(asm_experimental_arch)]
 #![feature(panic_info_message)]
 #![feature(alloc_error_handler)]
-#![feature(global_asm)]
 #![feature(lang_items)]
 #[allow(dead_code)]
 #[macro_use]
@@ -30,13 +29,11 @@ static mut HEAP_SPACE: [u8; USER_HEAP_SIZE] = [0; USER_HEAP_SIZE];
 #[global_allocator]
 static HEAP: LockedHeap<32> = LockedHeap::empty();
 
-//#[cfg(target_arch = "riscv64")]
 #[alloc_error_handler]
 pub fn handle_alloc_error(layout: core::alloc::Layout) -> ! {
     panic!("Heap allocation error, layout = {:?}", layout);
 }
 
-#[cfg(target_arch = "loongarch64")]
 #[lang = "eh_personality"]
 extern "C" fn eh_personality() {}
 
@@ -94,16 +91,10 @@ fn main(_argc: usize, _argv: &[&str]) -> i32 {
 
 bitflags! {
     pub struct OpenFlags: u32 {
-        //修复CREATE计算错误的bug，需要与/os/src/fs/layout.rs中的一致
-        // const RDONLY = 0;
-        // const WRONLY = 1 << 0;
-        // const RDWR = 1 << 1;
-        // const CREATE = 1 << 9;
-        // const TRUNC = 1 << 10;
-        const RDONLY = 0o0;
-        const WRONLY = 0o1;
-        const RDWR   = 0o2;
-        const CREATE = 0o100; //0b1000000 == 1 << 7,不是1 << 9
-        const TRUNC  = 0o1000;        
+        const RDONLY = 0;
+        const WRONLY = 1 << 0;
+        const RDWR = 1 << 1;
+        const CREATE = 1 << 9;
+        const TRUNC = 1 << 10;
     }
 }

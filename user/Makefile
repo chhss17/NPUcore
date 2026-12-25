@@ -1,5 +1,4 @@
-TARGET := loongarch64-unknown-linux-gnu
-#TESTDIR := ./user_C_program/user
+TARGET := riscv64gc-unknown-none-elf
 MODE := debug
 
 ifeq ($(BOARD), 2k1000)
@@ -15,7 +14,7 @@ ifeq ($(ARCH), loongarch64)
 	BOARD ?= laqemu
 endif
 
-build: c-user rust-user
+build: rust-user
 
 env:
 	-(rustup target list | grep "$(TARGET) (installed)") || rustup target add $(TARGET)
@@ -23,19 +22,25 @@ env:
 	-rustup component add rust-src
 	-rustup component add llvm-tools-preview
 
-# c-user:
-# 	cd ${TESTDIR} && make clean
-# 	cd ${TESTDIR} && make ARCH=${ARCH}
+ifeq ($(TARGET),loongarch64-unknown-linux-gnu)
+SYSROOT_CONFIG := --config 'target.$(TARGET).rustflags=["--sysroot=$(abspath ../os/target/ls2k-sysroot)"]'
+.PHONY: sysroot
+sysroot:
+	@bash ../os/build-sysroot.sh
 
-rust-user: env $(APPS)
-ifeq ($(MODE),release)
-	@cargo build --target=$(TARGET) --release
+rust-user: sysroot
 else
-	@cargo build --target=$(TARGET)
+rust-user: env
+endif
+
+rust-user: $(APPS)
+ifeq ($(MODE),release)
+	@cargo build $(SYSROOT_CONFIG) --target=$(TARGET) --release
+else
+	@cargo build $(SYSROOT_CONFIG) --target=$(TARGET)
 endif
 
 clean:
 	@cargo clean
-#	@cd ${TESTDIR} && make clean
 
-.PHONY: build c-user rust-user clean
+.PHONY: build rust-user clean

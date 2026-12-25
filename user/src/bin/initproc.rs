@@ -1,6 +1,6 @@
 #![no_std]
 #![no_main]
-use user_lib::{exec, exit, fork, shutdown, sleep, waitpid};
+use user_lib::{exec, exit, fork, shutdown, waitpid};
 
 #[no_mangle]
 #[link_section = ".text.entry"]
@@ -22,35 +22,21 @@ fn main() -> i32 {
         "USER=root\0".as_ptr(),
         "SHLVL=0\0".as_ptr(),
         "OLDPWD=/root\0".as_ptr(),
-        "PS1=\x1b[1m\x1b[32mNPUcore+\x1b[0m:\x1b[1m\x1b[34m\\w\x1b[0m\\$ \0".as_ptr(),
+        "PS1=\x1b[1m\x1b[32mNPUCore\x1b[0m:\x1b[1m\x1b[34m\\w\x1b[0m\\$ \0".as_ptr(),
         "_=/bin/bash\0".as_ptr(),
         "PATH=/:/bin\0".as_ptr(),
         "LD_LIBRARY_PATH=/\0".as_ptr(),
         core::ptr::null(),
     ];
-    sleep(9000);
-    let schedule_text: &str= "
-    ./time-test\0
-    ./busybox_testcode.sh\0
-    ./lua_testcode.sh\0
-    ./splice-test-5\0
-    ./lmbench_testcode.sh\0
-     
-    ";
     let mut exit_code: i32 = 0;
-    for line in schedule_text.lines(){
-        let argv = [
-            path.as_ptr(),
-            "-c\0".as_ptr(),
-            line.as_ptr(),
-            core::ptr::null(),
-        ];
-        let pid = fork();
-        if pid == 0 {
-            exec(path, &argv, &environ);
-        } else {
-            waitpid(pid as usize, &mut exit_code);
-        }
+    let pid = fork();
+    if pid == 0 {
+        // 只启动bash
+        let errno = exec(path, &[path.as_ptr(), core::ptr::null()], &environ);
+        user_lib::println!("initproc failed to execute /bin/bash (errno {})", errno);
+        exit(127);
+    } else {
+        waitpid(pid as usize, &mut exit_code);
     }
     shutdown();
     0

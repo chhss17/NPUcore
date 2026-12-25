@@ -18,7 +18,7 @@ pub use self::fat32::{BlockDevice, DiskInodeType};
 
 use self::{cache::PageCache, directory_tree::DirectoryTreeNode, file_trait::File};
 use crate::{
-    config::SYSTEM_FD_LIMIT,
+    config::{DEFAULT_FD_LIMIT, SYSTEM_FD_LIMIT},
     mm::{Frame, UserBuffer},
     syscall::errno::*,
 };
@@ -28,6 +28,7 @@ use alloc::{
     vec::Vec,
 };
 use lazy_static::*;
+use log::warn;
 use spin::Mutex;
 
 lazy_static! {
@@ -112,6 +113,9 @@ impl FileDescriptor {
     }
     pub fn get_stat(&self) -> Stat {
         self.file.get_stat()
+    }
+    pub fn get_statx(&self) -> Statx {
+        self.file.get_statx()
     }
     pub fn open(&self, path: &str, flags: OpenFlags, special_use: bool) -> Result<Self, isize> {
         if path == "" {
@@ -242,54 +246,6 @@ impl FileDescriptor {
             .unwrap();
         unsafe { core::slice::from_raw_parts_mut(addr as *mut u8, self.get_size()) }
     }
-    pub fn linkat(
-        old_fd: &Self,
-        old_path: &str,
-        new_fd: &Self,
-        new_path: &str,
-    ) -> Result<(), isize> {
-        // 检查旧路径是否为文件且不以'/'开头
-        if old_fd.file.is_file() && !old_path.starts_with('/') {
-            return Err(ENOTDIR);
-        }
-        // 检查新路径是否为文件且不以'/'开头
-        if new_fd.file.is_file() && !new_path.starts_with('/') {
-            return Err(ENOTDIR);
-        }
-        
-        // 获取旧路径的目录树节点
-        let old_inode = old_fd.file.get_dirtree_node();
-        let old_inode = match old_inode {
-            Some(inode) => inode,
-            None => return Err(ENOENT),
-        };
-        
-        // 获取新路径的目录树节点
-        let new_inode = new_fd.file.get_dirtree_node();
-        let new_inode = match new_inode {
-            Some(inode) => inode,
-            None => return Err(ENOENT),
-        };
-        
-        // 构建旧路径的绝对路径
-        let mut old_abs_path = [old_inode.get_cwd(), old_path.to_string()].join("/");
-        if old_path.starts_with('/') {
-            old_abs_path = old_path.to_string();
-        } else {
-            old_abs_path = [old_inode.get_cwd(), old_path.to_string()].join("/");
-        }
-        
-        // 构建新路径的绝对路径
-        let mut new_abs_path = [new_inode.get_cwd(), new_path.to_string()].join("/");
-        if new_path.starts_with('/') {
-            new_abs_path = new_path.to_string();
-        } else {
-            new_abs_path = [new_inode.get_cwd(), new_path.to_string()].join("/");
-        }
-    
-        // 调用底层方法执行链接操作
-        DirectoryTreeNode::linkat(&old_abs_path, &new_abs_path)
-    }
 }
 
 #[derive(Clone)]
@@ -318,7 +274,7 @@ pub struct FdTable {
 
 #[allow(unused)]
 impl FdTable {
-    pub const DEFAULT_FD_LIMIT: usize = 128; //原本为64，增加到128后可以通过dup2测试
+    pub const DEFAULT_FD_LIMIT: usize = DEFAULT_FD_LIMIT;
     pub const SYSTEM_FD_LIMIT: usize = SYSTEM_FD_LIMIT;
     pub fn new(inner: Vec<Option<FileDescriptor>>) -> Self {
         Self {
@@ -359,7 +315,7 @@ impl FdTable {
         self.hard_limit = limit;
     }
     #[inline]
-    pub fn get_ref(&self, fd: usize) -> Result<&FileDescriptor, isize> { //获取文件描述符的不可变引用，只读
+    pub fn get_ref(&self, fd: usize) -> Result<&FileDescriptor, isize> {
         if fd >= self.inner.len() {
             return Err(EBADF);
         }
@@ -369,7 +325,7 @@ impl FdTable {
         }
     }
     #[inline]
-    pub fn get_refmut(&mut self, fd: usize) -> Result<&mut FileDescriptor, isize> {//获取文件描述符的可变引用，可读写
+    pub fn get_refmut(&mut self, fd: usize) -> Result<&mut FileDescriptor, isize> {
         if fd >= self.inner.len() {
             return Err(EBADF);
         }
@@ -386,6 +342,8 @@ impl FdTable {
         match self.inner[fd].take() {
             Some(file_descriptor) => {
                 self.recycled.push(fd as u8);
+                // FIXME: shit here, replace this with balanced binary tree
+                self.recycled.sort_by(|a, b| b.cmp(a));
                 Ok(file_descriptor)
             }
             None => Err(EBADF),
@@ -407,33 +365,17 @@ impl FdTable {
         }
         Ok(())
     }
-     pub fn find_min(&mut self) -> Option<u8>{
-            let min_value = match self.recycled.iter().min(){
-                Some(&min_value) => {
-                    match self.recycled.iter().position(|&x| x == min_value) {
-                        Some(index) => {
-                            self.recycled.remove(index);
-                            Some(min_value)
-                        },
-                        None => None
-                    } 
-                },
-                None => None
-            };
-            min_value
-     }
-
     #[inline]
     pub fn insert(&mut self, file_descriptor: FileDescriptor) -> Result<usize, isize> {
-        //直接pop fd比较省事，但是初赛openat测例要求新的fd>旧的，所以改为用find_min查找最小的fd
-        // let fd = match self.recycled.pop() {
-        let fd = match self.find_min() {    
+        let fd = match self.recycled.pop() {
             Some(fd) => {
+                warn!("[fd_table_insert] recycle: {fd}");
                 self.inner[fd as usize] = Some(file_descriptor);
                 fd as usize
             }
             None => {
                 let current = self.inner.len();
+                warn!("[fd_table_insert] new: {current}");
                 if current == self.soft_limit {
                     return Err(EMFILE);
                 } else {
@@ -454,10 +396,10 @@ impl FdTable {
     ) -> Result<usize, isize> {
         let current = self.inner.len();
         if pos < current {
-            if self.inner[pos].is_none() {  //如果不在当前文描述符表中
-                self.recycled.retain(|&fd| fd as usize != pos);//retain方法遍历文件描述符fd），并保留fd!=pos的元素，删除fd=pos的元素，即确保即将进行分配的新文件描述符不会出现在回收队列中
+            if self.inner[pos].is_none() {
+                self.recycled.retain(|&fd| fd as usize != pos);
             }
-            self.inner[pos] = Some(file_descriptor);  //在当前文件描述符表中（表示已经打开的文件），直接进行替换
+            self.inner[pos] = Some(file_descriptor);
             Ok(pos)
         } else {
             if pos >= self.soft_limit {

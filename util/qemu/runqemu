@@ -1,0 +1,18 @@
+#!/bin/bash
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+images="$here/../../easy-fs-fuse"
+# NPUcore boots via TFTP and embeds the FAT32 root in the kernel.
+# U-Boot still probes USB and SATA, so provide sparse, disposable media.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+truncate -s 32M "$tmp/usb.raw"
+truncate -s 2G "$tmp/sata.raw"
+cp "$here/2k1000/u-boot-with-spl.bin" "$tmp/bios"
+DEBUG_UNALIGN=1 DEBUG_GMAC_PHYAD=0 DEBUG_MYNAND=cs=0,id=0x2cda DEBUG_MYSPIFLASH=gd25q128 \
+"$here/bin/qemu-system-loongarch64" -M ls2k -serial stdio -display none \
+    -drive "if=pflash,file=$tmp/bios,format=raw" -m 1024 -smp threads=1 \
+    -device usb-kbd,bus=usb-bus.0 -device usb-tablet,bus=usb-bus.0 \
+    -device usb-storage,drive=udisk -drive "if=none,id=udisk,file=$tmp/usb.raw,format=raw" \
+    -drive "file=$tmp/sata.raw,format=raw" \
+    -net nic -net "user,restrict=on,net=192.168.1.2/24,tftp=$images" "$@"

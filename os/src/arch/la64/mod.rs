@@ -1,10 +1,11 @@
+#[cfg(feature = "board_2k1000")]
+#[path = "board/2k1000.rs"]
+pub mod board;
+#[cfg(feature = "board_laqemu")]
 #[path = "board/2k1000.rs"]
 pub mod board;
 pub mod config;
 pub mod laflex;
-#[macro_use]
-mod mem_reg_macro;
-mod acpi;
 mod sbi;
 pub mod switch;
 pub mod time;
@@ -27,7 +28,7 @@ pub use kern_stack::{trap_cx_bottom_from_tid, ustack_bottom_from_tid, KernelStac
 pub use register::*;
 mod kern_stack;
 mod la_libc_import;
-
+mod register;
 mod tlb;
 extern "C" {
     pub fn srfill();
@@ -41,10 +42,9 @@ pub fn pre_start_init() {
     EEntry::empty().set_exception_entry(strampoline as usize);
 }
 pub fn bootstrap_init() {
-    #[cfg(feature = "board_2k1000")]
-    if CPUId::read().get_core_id() != 0 {
-         loop {}
-    };
+    /* if CPUId::read().get_core_id() != 0 {
+     *     loop {}
+     * } */
     ECfg::empty()
         .set_line_based_interrupt_vector(LineBasedInterrupt::TIMER)
         .write();
@@ -81,7 +81,7 @@ pub fn bootstrap_init() {
         .set_ptbase(PAGE_SIZE_BITS)
         .set_ptwidth(DIR_WIDTH)
         .set_dir1_base(PAGE_SIZE_BITS + DIR_WIDTH)
-        .set_dir1_width(DIR_WIDTH) // 512*512*4096 should be enough for 256MiB of 2k500.
+        .set_dir1_width(DIR_WIDTH) // 512*512*4096 should be enough for 256MiB of 2k1000.
         .set_dir2_base(0)
         .set_dir2_width(0)
         .set_pte_width(PTE_WIDTH)

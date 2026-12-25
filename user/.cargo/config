@@ -4,10 +4,17 @@ rustflags = [
 ]
 
 [target.loongarch64-unknown-linux-gnu]
+# LS2K lacks LSX. Build matching core and alloc with make sysroot.
 rustflags = [
-    "-Clink-arg=-Tsrc/linker-2k500.ld",
+    "-Ctarget-feature=-lsx,-lasx",
+    "-Clink-arg=-Tsrc/linker.ld",
     "-Cforce-frame-pointers=yes",
-    "-Clink-arg=-nostdlib",
-    "-Clink-arg=-static"
+    "-Crelocation-model=static",
+    "-Clink-arg=-static",
 ]
-linker = "loongarch64-linux-gnu-gcc"
+linker = "rust-lld"
+
+[source.crates-io]
+replace-with = "vendored"
+[source.vendored]
+directory = "../os/vendor"

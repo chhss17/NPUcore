@@ -23,9 +23,9 @@ ARCH=$(echo "${TARGET}" | cut -d- -f1| grep -o '[a-zA-Z]\+[0-9]\+')
 echo
 echo Current arch: ${ARCH}
 echo
-touch ${U_FAT32}
-"$SUDO" dd if=/dev/zero of=${U_FAT32} bs=1M count=56
-echo Making fat32 imgage with BLK_SZ=${BLK_SZ}
+"$SUDO" touch ${U_FAT32}
+"$SUDO" dd if=/dev/zero of=${U_FAT32} bs=1M count=50
+echo Making fat32 image with BLK_SZ=${BLK_SZ}
 "$SUDO" mkfs.vfat -F 32 ${U_FAT32} -S ${BLK_SZ}
 "$SUDO" fdisk -l ${U_FAT32}
 
@@ -45,9 +45,15 @@ fi
 
 # build root
 "$SUDO" mkdir -p ${U_FAT32_DIR}/fs/lib
-"$SUDO" cp ../user/lib/${ARCH}/libc.so ${U_FAT32_DIR}/fs/lib
+if [ -f "../user/lib/${ARCH}/libc.so" ]; then
+    "$SUDO" cp "../user/lib/${ARCH}/libc.so" "${U_FAT32_DIR}/fs/lib"
+fi
 "$SUDO" mkdir -p ${U_FAT32_DIR}/fs/etc
 "$SUDO" mkdir -p ${U_FAT32_DIR}/fs/bin
+"$SUDO" cp ../user/testcases/bin/bash "${U_FAT32_DIR}/fs/bin/bash" || {
+    "$SUDO" umount "${U_FAT32}"
+    exit 1
+}
 "$SUDO" mkdir -p ${U_FAT32_DIR}/fs/root
 "$SUDO" sh -c "echo -e "root:x:0:0:root:/root:/bash\n" > ${U_FAT32_DIR}/fs/etc/passwd"
 "$SUDO" touch ${U_FAT32_DIR}/fs/root/.bash_history
@@ -67,6 +73,7 @@ try_copy(){
 
 for programname in $(ls ../user/src/bin)
 do
+    echo ${programname%.rs} copied.
     "$SUDO" cp -r ../user/target/${TARGET}/${MODE}/${programname%.rs} ${U_FAT32_DIR}/fs/${programname%.rs}
 done
 
@@ -75,11 +82,10 @@ then
     "$SUDO" mkdir -p ${U_FAT32_DIR}/fs/syscall
 fi
 
-#try_copy ../user/user_C_program/user/build/${ARCH}  ${U_FAT32_DIR}/fs/syscall
-try_copy ../user/busybox_lua_testsuites/${ARCH} ${U_FAT32_DIR}/fs/
-try_copy ../user/disk/${ARCH} ${U_FAT32_DIR}/fs/
-#try_copy ../user/${ARCH}  ${U_FAT32_DIR}/fs/
+# try_copy ../user/user_C_program/user/build/${ARCH}  ${U_FAT32_DIR}/fs/syscall
+# try_copy ../user/busybox_lua_testsuites/${ARCH} ${U_FAT32_DIR}/fs/
+try_copy ../user/testcases/pre ${U_FAT32_DIR}/fs/
+# try_copy ../user/disk/${ARCH} ${U_FAT32_DIR}/fs/
 
 "$SUDO" umount ${U_FAT32_DIR}/fs
 echo "DONE"
-return 0

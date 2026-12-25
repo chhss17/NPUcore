@@ -1,5 +1,5 @@
 fn main() {
-    // Cargo cannot discover files read by the assembler's .incbin directive.
-    println!("cargo:rerun-if-changed=../easy-fs-fuse/rootfs-ubifs-ze.img");
+    // The assembler's .incbin dependency is invisible to Cargo.
+    println!("cargo:rerun-if-changed=../easy-fs-fuse/impact-fat32.img");
     println!("cargo:rerun-if-changed=src/linker.in.ld");
 }

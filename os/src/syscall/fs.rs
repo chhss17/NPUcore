@@ -2,9 +2,9 @@ use crate::arch::BLOCK_SZ;
 use crate::fs::poll::{ppoll, pselect, FdSet, PollFd};
 use crate::fs::*;
 use crate::mm::{
-    copy_from_user, copy_from_user_array, copy_to_user, copy_to_user_array, copy_to_user_string,
-    translated_byte_buffer, translated_byte_buffer_append_to_existing_vec, translated_refmut,
-    translated_str, try_get_from_user, MapPermission, UserBuffer, VirtAddr,
+    copy_from_user, copy_from_user_array, copy_to_user, copy_to_user_array, copy_to_user_debug,
+    copy_to_user_string, translated_byte_buffer, translated_byte_buffer_append_to_existing_vec,
+    translated_refmut, translated_str, try_get_from_user, MapPermission, UserBuffer, VirtAddr,
 };
 use crate::task::{current_task, current_user_token};
 use crate::timer::TimeSpec;
@@ -381,93 +381,12 @@ pub fn sys_close(fd: usize) -> isize {
         Err(errno) => errno,
     }
 }
-pub fn sys_splice(fd_in: usize, off_in: *mut usize, fd_out: usize, off_out: *mut usize, len: usize, flags:usize) -> isize{
-    let task = current_task().unwrap();
-    let fd_table = task.files.lock();
-    let in_file = match fd_table.get_ref(fd_in) {
-        Ok(file_descriptor) => file_descriptor,
-        Err(errno) => return errno,
-    };
-    let out_file: &FileDescriptor = match fd_table.get_ref(fd_out) {
-        Ok(file_descriptor) => file_descriptor,
-        Err(errno) => return errno,
-    };
-    if !in_file.readable() || !out_file.writable() {
-        return EBADF;
-    }
-    let token = task.get_user_token();
-    let off_in = if off_in.is_null() {
-        off_in
-    } else {
-        match translated_refmut(token, off_in) {
-            Ok(offset) => offset as *mut usize,
-            Err(errno) => return errno,
-        }
-    };
 
-    let off_out = if off_out.is_null() {
-        off_out
-    } else {
-        match translated_refmut(token, off_out) {
-            Ok(offset) => offset as *mut usize,
-            Err(errno) => return errno,
-        }
-    };
-    
-    unsafe {
-        if !off_in.is_null() {
-            let file_size = in_file.get_size();
-            if *off_in > file_size && (*off_in as isize) > 0 {
-                return 0;
-            }
-        }
-    }
-    // A null offset means the file's current position.
-    unsafe {
-        if (!off_in.is_null() && (*off_in as isize) < 0)
-            || (!off_out.is_null() && (*off_out as isize) < 0)
-        {
-            return -1;
-        }
-    }
-    let mut left_bytes = len;
-    let mut total_bytes_spliced = 0;
-    const BUFFER_SIZE: usize = 4096;
-    let mut buffer = Vec::<u8>::with_capacity(BUFFER_SIZE);
-    loop {    
-        let read_size = {
-            unsafe { buffer.set_len(left_bytes.min(BUFFER_SIZE)); }
-            let size = in_file.read(unsafe { off_in.as_mut() }, buffer.as_mut_slice());
-            if size < 0 {
-                return size as isize;
-            } else if size == 0 {
-                break;
-            }
-            unsafe { buffer.set_len(size); }
-            size
-        };
-        let write_size = out_file.write(unsafe { off_out.as_mut() }, buffer.as_slice());
-        if write_size < 0 {
-            return write_size as isize;
-        }
-        if write_size < read_size {
-            // Handle partial write by adjusting the offset or file position
-            let redundant_bytes = read_size - write_size;
-            if let Some(offset) = unsafe { off_in.as_mut() } {
-                *offset -= redundant_bytes;
-            } else if in_file.lseek(-(redundant_bytes as isize), SeekWhence::SEEK_CUR).is_err() {
-                panic!("Failed to adjust file position");
-            }
-        }
-
-        total_bytes_spliced += write_size;
-        left_bytes -= write_size;
-    }
-    total_bytes_spliced as isize
-}
 /// # Warning
 /// Only O_CLOEXEC is supported now
 pub fn sys_pipe2(pipefd: usize, flags: u32) -> isize {
+
+    // judging flags
     const VALID_FLAGS: OpenFlags = OpenFlags::from_bits_truncate(
         0o2000000 /* O_CLOEXEC */ | 0o40000 /* O_DIRECT */ | 0o4000, /* O_NONBLOCK */
     );
@@ -491,11 +410,12 @@ pub fn sys_pipe2(pipefd: usize, flags: u32) -> isize {
             return EINVAL;
         }
     };
+
     let task = current_task().unwrap();
     let mut fd_table = task.files.lock();
     let (pipe_read, pipe_write) = make_pipe();
     let read_fd = match fd_table.insert(FileDescriptor::new(
-        flags.contains(OpenFlags::O_CLOEXEC),
+        flags.contains(OpenFlags::O_CLOEXEC) || flags.contains(OpenFlags::O_RDONLY),
         false,
         pipe_read,
     )) {
@@ -511,6 +431,11 @@ pub fn sys_pipe2(pipefd: usize, flags: u32) -> isize {
         Err(errno) => return errno,
     };
 
+    info!(
+        "[sys_pipe2] read_fd: {}, write_fd: {}, flags: {:?}",
+        read_fd, write_fd, flags
+    );
+
     let token = task.get_user_token();
     if copy_to_user_array(
         token,
@@ -523,10 +448,6 @@ pub fn sys_pipe2(pipefd: usize, flags: u32) -> isize {
         log::error!("[sys_pipe2] Failed to copy to {:?}", pipefd);
         return EFAULT;
     };
-    info!(
-        "[sys_pipe2] read_fd: {}, write_fd: {}, flags: {:?}",
-        read_fd, write_fd, flags
-    );
     SUCCESS
 }
 
@@ -566,33 +487,18 @@ pub fn sys_getdents64(fd: usize, dirp: *mut u8, count: usize) -> isize {
 pub fn sys_dup(oldfd: usize) -> isize {
     let task = current_task().unwrap();
     let mut fd_table = task.files.lock();
-    let old_file_descriptor = match fd_table.get_ref(oldfd) {//获取文件描述符的不可变引用，只读
+    let old_file_descriptor = match fd_table.get_ref(oldfd) {
         Ok(file_descriptor) => file_descriptor.duplicate(false),
         Err(errno) => return errno,
     };
     let newfd = match fd_table.insert(old_file_descriptor) {
-        Ok(new_fd) => new_fd,
+        Ok(fd) => fd,
         Err(errno) => return errno,
     };
     info!("[sys_dup] oldfd: {}, newfd: {}", oldfd, newfd);
     newfd as isize
 }
-pub fn sys_dup2(oldfd: usize, newfd: usize) -> isize {
-    info!("[sys_dup2] oldfd: {}, newfd: {}",oldfd,newfd);
-    let task = current_task().unwrap();
-    let mut fd_table = task.files.lock();
-    let file_descriptor = match fd_table.get_ref(oldfd) {
-        Ok(file_descriptor) => file_descriptor.duplicate(false),
-        Err(errno) => return errno,
-    };
-    if oldfd == newfd {
-        return newfd as isize;
-    }
-    match fd_table.insert_at(file_descriptor, newfd) {
-        Ok(fd) => fd as isize,
-        Err(errno) => errno,
-    }
-}
+
 pub fn sys_dup3(oldfd: usize, newfd: usize, flags: u32) -> isize {
     info!(
         "[sys_dup3] oldfd: {}, newfd: {}, flags: {:?}",
@@ -624,6 +530,7 @@ pub fn sys_dup3(oldfd: usize, newfd: usize, flags: u32) -> isize {
         Ok(file_descriptor) => file_descriptor.duplicate(is_cloexec),
         Err(errno) => return errno,
     };
+
     match fd_table.insert_at(file_descriptor, newfd) {
         Ok(fd) => fd as isize,
         Err(errno) => errno,
@@ -671,15 +578,15 @@ pub fn sys_readlinkat(dirfd: usize, pathname: *const u8, buf: *mut u8, bufsiz: u
 
 bitflags! {
     pub struct FstatatFlags: u32 {
-        const AT_EMPTY_PATH = 0x1000;       //路径参数为空字符串，可根据文件描述符（而不是路径）进行
-        const AT_NO_AUTOMOUNT = 0x800;      //阻止系统在访问路径过程中自动挂载文件系统
-        const AT_SYMLINK_NOFOLLOW = 0x100;  //直接获取符号链接的信息而不是它指向的文件的信息
+        const AT_EMPTY_PATH = 0x1000;
+        const AT_NO_AUTOMOUNT = 0x800;
+        const AT_SYMLINK_NOFOLLOW = 0x100;
     }
 }
 
 pub fn sys_fstatat(dirfd: usize, path: *const u8, buf: *mut u8, flags: u32) -> isize {
-    let token = current_user_token();//获取物理页帧
-    let path = match translated_str(token, path) { //将用户空间的字符串路径转换成内核空间的字符串路径
+    let token = current_user_token();
+    let path = match translated_str(token, path) {
         Ok(path) => path,
         Err(errno) => return errno,
     };
@@ -701,15 +608,15 @@ pub fn sys_fstatat(dirfd: usize, path: *const u8, buf: *mut u8, flags: u32) -> i
         AT_FDCWD => task.fs.lock().working_inode.as_ref().clone(),
         fd => {
             let fd_table = task.files.lock();
-            match fd_table.get_ref(fd) {         //获取当前进程的文件描述符
+            match fd_table.get_ref(fd) {
                 Ok(file_descriptor) => file_descriptor.clone(),
                 Err(errno) => return errno,
             }
         }
     };
 
-    match file_descriptor.open(&path, OpenFlags::O_RDONLY, false) {//获取打开文件的新的文件描述符
-        Ok(file_descriptor) => {//调用copy_to_user将文件信息内容拷贝到buf中
+    match file_descriptor.open(&path, OpenFlags::O_RDONLY, false) {
+        Ok(file_descriptor) => {
             if copy_to_user(token, &file_descriptor.get_stat(), buf as *mut Stat).is_err() {
                 log::error!("[sys_fstatat] Failed to copy to {:?}", buf);
                 return EFAULT;
@@ -742,42 +649,40 @@ pub fn sys_fstat(fd: usize, statbuf: *mut u8) -> isize {
     SUCCESS
 }
 
-pub fn sys_statx(dirfd: usize, path: *const u8, flags: u32, mask: u32, buf: *mut u8) -> isize {
-    let token = current_user_token();//获取物理页帧
-    let path = match translated_str(token, path) { //将用户空间的字符串路径转换成内核空间的字符串路径
+pub fn sys_statx(dirfd: usize, path: *const u8, _flags: u32, _mask: u32, buf: *mut u8) -> isize {
+    let token = current_user_token();
+    let path = match translated_str(token, path) {
         Ok(path) => path,
         Err(errno) => return errno,
     };
-    let flags = match FstatatFlags::from_bits(flags) {
-        Some(flags) => flags,
-        None => {
-            warn!("[sys_statx] unknown flags");
-            return EINVAL;
-        }
-    };
 
-    info!(
-        "[sys_statx] dirfd: {}, path: {:?}, flags: {:?}",
-        dirfd as isize, path, flags,
-    );
+    info!("[sys_statx] dirfd: {dirfd}, path: {path}");
+
+    // let flags = match OpenFlags::from_bits(flags) {
+    //     Some(flags) => flags,
+    //     None => {
+    //         warn!("[sys_statx] unknown flags: {flags}");
+    //         return EINVAL;
+    //     }
+    // };
 
     let task = current_task().unwrap();
     let file_descriptor = match dirfd {
         AT_FDCWD => task.fs.lock().working_inode.as_ref().clone(),
         fd => {
             let fd_table = task.files.lock();
-            match fd_table.get_ref(fd) {         //获取当前进程的文件描述符
+            match fd_table.get_ref(fd) {
                 Ok(file_descriptor) => file_descriptor.clone(),
                 Err(errno) => return errno,
             }
         }
     };
 
-    match file_descriptor.open(&path, OpenFlags::O_RDONLY, false) {//获取打开文件的新的文件描述符
-        Ok(file_descriptor) => {//调用copy_to_user将文件信息内容拷贝到buf中
-            // if copy_to_user(token, &file_descriptor.get_stat(), buf as *mut Stat).is_err() {
-            let buf_st_size_ptr = unsafe { buf.offset(40) }; //获得st_size的偏移地址
-            if copy_to_user(token, &file_descriptor.get_stat().get_size(), buf_st_size_ptr as *mut usize).is_err() {
+    match file_descriptor.open(&path, OpenFlags::O_RDWR, false) {
+        Ok(file_descriptor) => {
+            let statx = &file_descriptor.get_statx();
+            info!("[sys_statx] statx: {:?}", statx);
+            if copy_to_user_debug(token, statx, buf as *mut Statx).is_err() {
                 log::error!("[sys_statx] Failed to copy to {:?}", buf);
                 return EFAULT;
             };
@@ -786,6 +691,7 @@ pub fn sys_statx(dirfd: usize, path: *const u8, flags: u32, mask: u32, buf: *mut
         Err(errno) => errno,
     }
 }
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Statfs {
@@ -870,40 +776,46 @@ pub fn sys_chdir(path: *const u8) -> isize {
     }
 }
 
-  //自己实现的sys_openat
-  //sys_openat接收四个参数，分别为目录描述符（文件所在目录的文件描述符）、路径、打开标志和文件权限模式。
-  //函数需要按照flags指定的打开模式来查找path指定的文件，并以相应权限打开，将文件描述符插入到请求的task中，若失败需要返回相应错误码。
-  pub fn sys_openat(dirfd: usize, path: *const u8, flags: u32, mode: u32) -> isize {  
+pub fn sys_openat(dirfd: usize, path: *const u8, flags: u32, mode: u32) -> isize {
     let task = current_task().unwrap();
     let token = task.get_user_token();
-    let mut fd_table = task.files.lock();
-    let file_descriptor = match dirfd {    //根据dirfd获取文件描述符
-        AT_FDCWD => task.fs.lock().working_inode.as_ref().clone(),
-        fd => {
-            match fd_table.get_ref(fd) {
-                Ok(file_descriptor) => file_descriptor.clone(),
-                Err(errno) => return errno,
-            }
-        }
+    let path = match translated_str(token, path) {
+        Ok(path) => path,
+        Err(errno) => return errno,
     };
     let flags = match OpenFlags::from_bits(flags) {
         Some(flags) => flags,
         None => {
             warn!("[sys_openat] unknown flags");
             return EINVAL;
+        }
+    };
+    let mode = StatMode::from_bits(mode);
+    info!(
+        "[sys_openat] dirfd: {}, path: {}, flags: {:?}, mode: {:?}",
+        dirfd as isize, path, flags, mode
+    );
+    let mut fd_table = task.files.lock();
+    let file_descriptor = match dirfd {
+        AT_FDCWD => task.fs.lock().working_inode.as_ref().clone(),
+        fd => match fd_table.get_ref(fd) {
+            Ok(file_descriptor) => file_descriptor.clone(),
+            Err(errno) => return errno,
         },
     };
-    let path = translated_str(token, path).unwrap();
-    let new_file_descriptor =match file_descriptor.open(&path, flags, false) {
-            Ok(new_file_descriptor) => new_file_descriptor,
-            Err(errno) =>return errno,
+
+    let new_file_descriptor = match file_descriptor.open(&path, flags, false) {
+        Ok(file_descriptor) => file_descriptor,
+        Err(errno) => return errno,
     };
-    let new_fd = match fd_table.insert(new_file_descriptor){
-        Ok(new_fd) => new_fd,
-        Err(errno) =>return errno,
+
+    let new_fd = match fd_table.insert(new_file_descriptor) {
+        Ok(fd) => fd,
+        Err(errno) => return errno,
     };
     new_fd as isize
 }
+
 pub fn sys_renameat2(
     olddirfd: usize,
     oldpath: *const u8,
@@ -1011,58 +923,7 @@ bitflags! {
         const AT_REMOVEDIR = 0x200;
     }
 }
-pub fn sys_linkat(
-    old_dirfd: usize,   //分别指向旧文件所在的目录
-    old_path: *const u8,
-    new_dirfd: usize,   //指向新链接文件所在的目录
-    new_path: *const u8,
-    //flags: u32, 暂时无用
-) -> isize {
-    // 获取当前任务
-    let task = current_task().unwrap();
-    let token = task.get_user_token();
-    // 转换用户空间路径字符串为内核空间路径字符串
-    let old_path = match translated_str(token, old_path) {
-        Ok(path) => path,
-        Err(errno) => return errno,
-    };
-    let new_path = match translated_str(token, new_path) {
-        Ok(path) => path,
-        Err(errno) => return errno,
-    };
-    // 获取旧路径对应的文件描述符
-    let old_file_descriptor = match old_dirfd {
-        AT_FDCWD => task.fs.lock().working_inode.as_ref().clone(),
-        fd => {
-            let fd_table = task.files.lock();
-            match fd_table.get_ref(fd as usize) {
-                Ok(file_descriptor) => file_descriptor.clone(),
-                Err(errno) => return errno,
-            }
-        }
-    };
-    // 获取新路径对应的文件描述符
-    let new_file_descriptor = match new_dirfd {
-        AT_FDCWD => task.fs.lock().working_inode.as_ref().clone(),
-        fd => {
-            let fd_table = task.files.lock();
-            match fd_table.get_ref(fd as usize) {
-                Ok(file_descriptor) => file_descriptor.clone(),
-                Err(errno) => return errno,
-            }
-        }
-    };
-    // 调用底层函数执行硬链接操作
-    match FileDescriptor::linkat(
-        &old_file_descriptor,
-        &old_path,
-        &new_file_descriptor,
-        &new_path,
-    ) {
-        Ok(_) => SUCCESS,
-        Err(errno) => errno,
-    }
-}
+
 /// # Warning
 /// Currently we have no hard-link so this syscall will remove file directly.
 pub fn sys_unlinkat(dirfd: usize, path: *const u8, flags: u32) -> isize {
