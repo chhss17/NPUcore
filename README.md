@@ -68,6 +68,18 @@ exit
 - 如果报找不到 `llvm-objcopy`，检查当前工具链的 `llvm-tools-preview` 组件。若提示缺少 `pexpect`，请确认运行 Makefile 的 `python3` 能够导入它。
 - 在 QEMU 中验证主线时，BusyBox 54 项和 Lua 9 项全部通过，文件复制测试的第 5 个用例也已通过。实板启动尚未验证。
 
+### 同步到 GitHub 前清理
+
+先退出 QEMU，备份需要保留的镜像改动，再在仓库根目录执行以下命令。
+
+```sh
+make clean
+git status --short
+git diff --cached --stat
+```
+
+两个分支都会清除内核和用户程序的构建目录、内核二进制、两个分支生成的运行镜像、QEMU 日志和构建脚本缓存。清理会保留原始压缩镜像、工具链文件、源码和编辑器配置，不会更改 Git 暂存区。提交前请检查上面两条 Git 命令的输出。
+
 ## 源码导读
 
 从 [内核入口](os/src/main.rs) 的 `rust_main` 开始，按启动顺序可以查看以下模块。

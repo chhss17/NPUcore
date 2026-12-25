@@ -146,13 +146,13 @@ kernel: fat32 sysroot src/linker.ld
 		@cargo build $(SYSROOT_CONFIG) --no-default-features --release --features "board_$(BOARD) $(LOG_OPTION)"  --target $(TARGET)
     endif
 
+.PHONY: clean
 clean:
-	@rm -f ../kernel.bin
-	@cargo clean
+	@rm -rf target ../user/target
+	@rm -f ../kernel.bin ../easy-fs-fuse/uImage
+	@rm -f ../easy-fs-fuse/rootfs-ubifs-ze.img ../easy-fs-fuse/rootfs-ubifs-ze.img.tmp
+	@rm -f ../easy-fs-fuse/impact-fat32.img
 	@rm -f src/linker.ld
-	-@rm ../easy-fs-fuse/uImage
-	-@rm ../easy-fs-fuse/impact-fat32.img
-	-@cd ../user && make clean
 
 # run: env run-inner 
 
