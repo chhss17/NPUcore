@@ -165,13 +165,12 @@ kernel: sysroot $(U_FAT32) src/linker.ld
 		@cargo build --offline $(SYSROOT_CONFIG) --no-default-features --release --features "board_$(BOARD) $(LOG_OPTION)"  --target $(TARGET)
     endif
 
+.PHONY: clean
 clean:
-	@rm -f ../kernel.bin
-	@cargo clean
-# -@rm src/linker.ld
-	-@rm ../easy-fs-fuse/uImage
-	-@rm ../easy-fs-fuse/rootfs-ubifs-ze.img
-	-@cd ../user && make clean
+	@rm -rf target ../user/target
+	@rm -f ../kernel.bin ../easy-fs-fuse/uImage
+	@rm -f ../easy-fs-fuse/rootfs-ubifs-ze.img ../easy-fs-fuse/rootfs-ubifs-ze.img.tmp
+	@rm -f ../easy-fs-fuse/impact-fat32.img
 
 run: run-inner
 run-inner: do-run
