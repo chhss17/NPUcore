@@ -1,0 +1,46 @@
+# cargo config
+os/src/linker.ld
+os/new_cmd
+
+# IDE config
+.idea/
+.vscode/
+
+# kernel build
+
+# user programs build
+user/riscv64/
+
+# Gathering place of images
+easy-fs-fuse/
+
+# a copy of user programs debug build in "user/target/*"(for gdb)
+os/user/
+
+#gdb script
+os/gdb_script
+
+# developing, should be invisible in main branch
+os/src/fs/fatfs/*
+
+# unsorted
+os/output.txt
+os/logs/
+os/src/link_app.S
+os/last-*
+tools/
+user/.ccls-cache/
+
+
+#util
+util/qemu-2k500/
+util/qemu-2k1000/nand.dat
+util/qemu-2k1000/qemu.log
+util/qemu-2k1000/2k1000/2kfs.img
+util/qemu-2k1000/2k1000/cpio.log
+
+# Generated files
+**/target/
+/kernel.bin
+*.log
+__pycache__/

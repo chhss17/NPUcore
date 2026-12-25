@@ -1,0 +1,13 @@
+[build]
+target = "loongarch64-unknown-linux-gnu"
+
+[target.loongarch64-unknown-linux-gnu]
+rustflags = ["-Ctarget-feature=-lsx,-lasx", "-Clink-arg=-Tsrc/linker.ld", "-Crelocation-model=static", "-Clink-arg=-static"]
+# Add "-Ctarget-feature=-unaligned-access" when ready.
+linker = "rust-lld"
+
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"
