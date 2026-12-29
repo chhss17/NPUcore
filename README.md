@@ -7,6 +7,12 @@ NPUcore 是面向 LoongArch64 的 Rust 教学内核。两个分支都可以在 Q
 | `main` | NPUcoreLA | 运行时间测试、BusyBox、Lua、文件复制和 lmbench | 从 `rootfs-ubifs-ze.img.gz` 解压 |
 | `impact` | NPUcore-IMPACT | 进入交互式 Bash | 编译 `initproc`，打包 Bash 和 `user/testcases/pre/` |
 
+## 来源与许可
+
+项目延续西北工业大学 NPUcore 系列的 LoongArch 移植工作。两个分支分别从 [NPUcoreLA](https://github.com/Baozixu99/NPUcoreLA.git) 和 [NPUcore-IMPACT](https://github.com/Fediory/NPUcore-IMPACT.git) 的源码快照建立，保留了本地启动修复。
+
+主线技术资料位于 `docs/`，IMPACT 的比赛报告和演示资料位于其分支的 `Doc/`。
+
 ## 在 Linux 上启动
 
 已验证的主机环境为 x86_64 Linux，编译器为 Rust 1.93.0-nightly（83e49b75e）。仓库保留了支持 `-M ls2k` 的 QEMU、U-Boot、mkimage 和 Rust 依赖源码。两个分支均使用单核、1 GiB 内存和串口控制台。
@@ -92,9 +98,5 @@ git diff --cached --stat
 | [os/src/task](os/src/task) | 进程、调度与信号 |
 | [os/src/syscall](os/src/syscall) | 系统调用分派与实现 |
 | [user/src/bin/initproc.rs](user/src/bin/initproc.rs) | 初始进程与用户程序启动流程 |
-
-## 来源与许可
-
-项目延续西北工业大学 NPUcore 系列的 LoongArch 移植工作。两个分支分别从 NPUcoreLA 和 NPUcore-IMPACT 的源码快照建立，保留了本地启动修复。主线技术资料位于 `docs/`，IMPACT 的比赛报告和演示资料位于其分支的 `Doc/`。
 
 内核许可证见 [LICENSE](LICENSE)，第三方源码、工具及测试程序按各自许可证使用。
